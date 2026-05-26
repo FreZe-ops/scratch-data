@@ -15,7 +15,11 @@ require("dotenv").config();
 const mongoose = require("mongoose");
 
 (async () => {
-  await mongoose.connect(process.env.URL_CONNECT_MONGODB);
+  await mongoose.connect(process.env.URL_CONNECT_MONGODB, {
+    authSource: "admin",
+    serverSelectionTimeoutMS: 30000,
+    connectTimeoutMS: 30000,
+  });
   const col = mongoose.connection.db.collection("predictresults");
 
   const before = await col.countDocuments();

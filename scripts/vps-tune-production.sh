@@ -30,6 +30,7 @@ const mongoose = require("mongoose");
 
   const t0 = Date.now();
   await mongoose.connect(url, {
+    authSource: "admin",
     serverSelectionTimeoutMS: 15000,
     connectTimeoutMS: 15000,
   });
@@ -66,7 +67,10 @@ require("dotenv").config();
 const mongoose = require("mongoose");
 (async () => {
   const t0 = Date.now();
-  await mongoose.connect(process.env.URL_CONNECT_MONGODB, { serverSelectionTimeoutMS: 15000 });
+  await mongoose.connect(process.env.URL_CONNECT_MONGODB, {
+    authSource: "admin",
+    serverSelectionTimeoutMS: 15000,
+  });
   console.log("connectMs after switch:", Date.now() - t0);
   await mongoose.disconnect();
 })();
@@ -74,18 +78,40 @@ NODE
 fi
 
 echo ""
-echo "========== 3) Stop PM2 (không dùng restart all) =========="
+echo "========== 3) Cập nhật code + .env production =========="
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  git pull origin main 2>/dev/null || git pull 2>/dev/null || echo "git pull skip"
+fi
+npm install --omit=dev 2>/dev/null || npm install
+
+ensure_env() {
+  local key="$1"
+  local val="$2"
+  if grep -q "^${key}=" .env 2>/dev/null; then
+    sed -i "s|^${key}=.*|${key}=${val}|" .env
+  else
+    echo "${key}=${val}" >> .env
+  fi
+}
+[[ -f .env ]] || cp .env.example .env
+ensure_env "SERVER_VERBOSE_LOG" "false"
+ensure_env "POLL_INTERVAL_MS" "2000"
+echo ".env: SERVER_VERBOSE_LOG=false, POLL_INTERVAL_MS=2000"
+
+echo ""
+echo "========== 4) Stop PM2 (không dùng restart all) =========="
 pm2 stop all 2>/dev/null || true
 sleep 8
 
 echo ""
-echo "========== 4) Dedupe + unique index tableName =========="
+echo "========== 5) Dedupe + unique index tableName =========="
 node <<'NODE'
 require("dotenv").config();
 const mongoose = require("mongoose");
 
 (async () => {
   await mongoose.connect(process.env.URL_CONNECT_MONGODB, {
+    authSource: "admin",
     serverSelectionTimeoutMS: 30000,
     connectTimeoutMS: 30000,
   });
@@ -134,29 +160,22 @@ const mongoose = require("mongoose");
 NODE
 
 echo ""
-echo "========== 5) Giảm spam log server (bỏ console.log(data) mỗi 1.5s) =========="
-if grep -q 'console.log(data);' server.js; then
-  sed -i 's/console.log(data);/\/\/ console.log(data); \/\/ vps-tune: disabled/' server.js
-  echo "Đã comment console.log(data) trong server.js"
-else
-  echo "server.js đã tắt log data hoặc không có dòng đó"
-fi
-
-echo ""
-echo "========== 6) Xóa process thừa, chỉ giữ 3 app =========="
+echo "========== 6) PM2 production (3 app, không cron_restart) =========="
 pm2 delete all 2>/dev/null || true
 sleep 3
 
-# Chỉ server + 2 session Firefox — đủ NS1/NS2, tiết kiệm RAM
-pm2 start ecosystem.config.js --only server_sexy
+PM2_FILE="ecosystem.config.production.js"
+[[ -f "$PM2_FILE" ]] || PM2_FILE="ecosystem.config.js"
+
+pm2 start "$PM2_FILE" --only server_sexy
 echo "Đợi server connect Mongo + nhận session (30s)..."
 sleep 30
 
-pm2 start ecosystem.config.js --only session_sexy_1
+pm2 start "$PM2_FILE" --only session_sexy_1
 echo "Đợi session 1 login (45s)..."
 sleep 45
 
-pm2 start ecosystem.config.js --only session_sexy_2
+pm2 start "$PM2_FILE" --only session_sexy_2
 sleep 10
 
 pm2 save
@@ -196,7 +215,10 @@ require("dotenv").config();
 const mongoose = require("mongoose");
 (async () => {
   const t0 = Date.now();
-  await mongoose.connect(process.env.URL_CONNECT_MONGODB, { serverSelectionTimeoutMS: 15000 });
+  await mongoose.connect(process.env.URL_CONNECT_MONGODB, {
+    authSource: "admin",
+    serverSelectionTimeoutMS: 15000,
+  });
   const col = mongoose.connection.db.collection("predictresults");
   const count = await col.countDocuments();
   const distinct = (await col.distinct("tableName")).length;
