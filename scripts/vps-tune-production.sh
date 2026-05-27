@@ -96,7 +96,8 @@ ensure_env() {
 [[ -f .env ]] || cp .env.example .env
 ensure_env "SERVER_VERBOSE_LOG" "false"
 ensure_env "POLL_INTERVAL_MS" "2000"
-echo ".env: SERVER_VERBOSE_LOG=false, POLL_INTERVAL_MS=2000"
+ensure_env "MAX_TOTAL_ROUNDS_PER_TABLE" "400"
+echo ".env: SERVER_VERBOSE_LOG=false, POLL_INTERVAL_MS=2000, MAX_TOTAL_ROUNDS_PER_TABLE=400"
 
 echo ""
 echo "========== 4) Stop PM2 (không dùng restart all) =========="
@@ -238,6 +239,14 @@ NODE
 echo ""
 pm2 list
 free -h | head -3
+echo ""
+echo "========== 9) Stability (cron + log rotate + Mongo FTDC off) =========="
+if [[ -f scripts/vps-setup-stability.sh ]]; then
+  bash scripts/vps-setup-stability.sh || echo "WARN: vps-setup-stability.sh failed — chạy lại: sudo bash scripts/vps-setup-stability.sh"
+else
+  echo "Skip: scripts/vps-setup-stability.sh not found"
+fi
+
 echo ""
 echo "========== XONG =========="
 echo "Pass nếu: docCount ~30, findAllMs <500, server_sexy online, CPU không 100% liên tục"

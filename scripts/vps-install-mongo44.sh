@@ -131,12 +131,15 @@ storage:
 systemLog:
   destination: file
   logAppend: true
+  logRotate: reopen
   path: /var/log/mongodb/mongod.log
 net:
   port: 27017
   bindIp: 127.0.0.1
 processManagement:
   timeZoneInfo: /usr/share/zoneinfo
+setParameter:
+  diagnosticDataCollectionEnabled: false
 EOF
 }
 

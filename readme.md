@@ -30,6 +30,27 @@ pm2 stop all && bash scripts/vps-tune-production.sh
 
 Log cài đặt: `/var/log/mongo44-install.log`
 
+## Ổn định lâu dài (disk / Mongo / log PM2)
+
+**Chạy 1 lần** sau cài Mongo hoặc khi từng bị full disk:
+
+```bash
+cd /var/www/api-bcr/api-bcr
+git pull
+sudo bash scripts/vps-setup-stability.sh
+```
+
+Script tự làm:
+
+- Tắt Mongo FTDC (nguyên nhân crash khi disk đầy)
+- Giới hạn `mongod.log`, journald, PM2 log (50MB × 7)
+- Cron **6 giờ/lần** dọn log + start lại `mongod` nếu chết
+- Giới hạn `totalRound` tối đa **400/bàn** (`.env`: `MAX_TOTAL_ROUNDS_PER_TABLE`)
+
+Log bảo trì: `/var/log/bcr-maintenance.log`
+
+`vps-tune-production.sh` cũng gọi bước stability ở cuối.
+
 ## VPS — chạy 1 lần sau deploy / khi chậm / 502
 
 ```bash
@@ -48,6 +69,7 @@ bash scripts/vps-tune-production.sh
 ```env
 SERVER_VERBOSE_LOG=false
 POLL_INTERVAL_MS=2000
+MAX_TOTAL_ROUNDS_PER_TABLE=400
 URL_CONNECT_MONGODB=...
 JWT_SECRET=...   # cùng secret FE login
 ```

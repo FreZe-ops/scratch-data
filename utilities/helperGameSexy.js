@@ -14,6 +14,14 @@ const {
     appendToLog,
 } = require('./helper');
 
+const SERVER_VERBOSE_LOG = process.env.SERVER_VERBOSE_LOG === 'true';
+const MAX_TOTAL_ROUNDS_PER_TABLE =
+    Number(process.env.MAX_TOTAL_ROUNDS_PER_TABLE) || 400;
+
+function verboseLog(...args) {
+    if (SERVER_VERBOSE_LOG) console.log(...args);
+}
+
 function filterData(data = []) {
     return data.map(item => {
         // const bigRoads = [...(item?.roadInfo?.bigRoads ?? [])].sort((a, b) => b.stampTime - a.stampTime);
@@ -65,8 +73,18 @@ async function initDatabase(dataTableList) {
             let tableDB = await predictResultSchema.findOne({ tableName: dataTableList[i].tableInfo.tableName })
 
             if (!tableDB) {
-                tableDB = await initTableNew(dataTableList[i])
-                dataTableList_DB.push(tableDB)
+                try {
+                    tableDB = await initTableNew(dataTableList[i])
+                    dataTableList_DB.push(tableDB)
+                } catch (err) {
+                    if (err.code === 11000) {
+                        tableDB = await predictResultSchema.findOne({
+                            tableName: dataTableList[i].tableInfo.tableName,
+                        })
+                    } else {
+                        throw err
+                    }
+                }
             }
         }
 
@@ -139,7 +157,7 @@ async function removeObsoleteRounds(tableName, bigRoads, totalRoundDB) {
         const existsInNew = newKeysSet.has(key);
         
         if (!existsInNew && newStampTimes.has(Number(r.stampTime))) {
-            console.log(`[DEBUG removeObsoleteRounds] ${tableName} - GIỮ LẠI TIE OVERLAY:`, {
+            verboseLog(`[DEBUG removeObsoleteRounds] ${tableName} - GIỮ LẠI TIE OVERLAY:`, {
                 stampTime: r.stampTime,
                 road: r.road,
                 roadFormat: r.roadFormat,
@@ -149,7 +167,7 @@ async function removeObsoleteRounds(tableName, bigRoads, totalRoundDB) {
         }
         
         if (Number(r.stampTime) <= maxStampTime) {
-            console.log(`[DEBUG removeObsoleteRounds] ${tableName} - GIỮ LẠI ROUND CŨ:`, {
+            verboseLog(`[DEBUG removeObsoleteRounds] ${tableName} - GIỮ LẠI ROUND CŨ:`, {
                 stampTime: r.stampTime,
                 road: r.road,
                 roadFormat: r.roadFormat,
@@ -190,13 +208,13 @@ async function syncNewRounds(tableName, bigRoads, dbTable) {
             road: r.road,
             roadFormat: checkWhoWinRound(r.road)
         }));
-        console.log(`[DEBUG syncNewRounds] ${tableName} - Thêm ${newRoundsRaw.length} round mới:`, newRoadFormats);
+        verboseLog(`[DEBUG syncNewRounds] ${tableName} - Thêm ${newRoundsRaw.length} round mới:`, newRoadFormats);
         
         // Check xem có TIE overlay không (cùng stampTime nhưng road khác)
         const newStampTimes = new Set(newRoundsRaw.map(r => Number(r.stampTime)));
         const existingWithSameStampTime = totalRoundDB.filter(r => newStampTimes.has(Number(r.stampTime)));
         if (existingWithSameStampTime.length > 0) {
-            console.log(`[DEBUG syncNewRounds] ${tableName} - CÓ TIE OVERLAY! Các round cùng stampTime trong DB:`, 
+            verboseLog(`[DEBUG syncNewRounds] ${tableName} - CÓ TIE OVERLAY! Các round cùng stampTime trong DB:`, 
                 existingWithSameStampTime.map(r => ({ stampTime: r.stampTime, road: r.road, roadFormat: r.roadFormat }))
             );
         }
@@ -231,7 +249,7 @@ async function syncNewRounds(tableName, bigRoads, dbTable) {
         Forecast: calculate,
     }
 
-    console.log(percent)
+    verboseLog(percent)
     await predictResultSchema.updateOne(
         { tableName },
         {
@@ -246,6 +264,18 @@ async function syncNewRounds(tableName, bigRoads, dbTable) {
 // if(tableName == 'C15') console.log(`\n\n===================> ${sortedRounds[0].road} - ${tableName} `)
     
     await appendToLog(`✅ Đã thêm ${newRounds.length} round mới vào ${tableName}, bắt đầu từ id = ${maxId + 1}`, process.env.LOGS_SERVER_SEXY)
+}
+
+/** Giữ tối đa N round/bàn — tránh Mongo phình vô hạn trên VPS. */
+async function trimExcessRounds(tableName) {
+    const doc = await predictResultSchema
+        .findOne({ tableName })
+        .select('totalRound -_id');
+    if (!doc || doc.totalRound.length <= MAX_TOTAL_ROUNDS_PER_TABLE) return;
+
+    const keep = sortByStampTimeDesc(doc.totalRound).slice(0, MAX_TOTAL_ROUNDS_PER_TABLE);
+    await predictResultSchema.updateOne({ tableName }, { $set: { totalRound: keep } });
+    verboseLog(`[trimExcessRounds] ${tableName}: ${doc.totalRound.length} → ${keep.length}`);
 }
 
 // luôn cập nhật trạng thái bàn với nếu có thay đôi
@@ -283,9 +313,10 @@ async function checkAndUpdateDatabase(dataTableList) {
             bigRoads: item.roadInfo?.bigRoads ?? []
         }));
 
-        const dbTables = await predictResultSchema.find().select('tableName totalRound percentCurrent -_id');
         for (const { tableName, bigRoads, table } of formattedList) {
-            const dbTable = dbTables.find(item => item.tableName === tableName);
+            const dbTable = await predictResultSchema
+                .findOne({ tableName })
+                .select('tableName totalRound percentCurrent maintenance shuffle roundStartTime statusGame -_id');
 
             if (!dbTable) {
                 await appendToLog(`❗ Không tìm thấy tableName ${tableName} trong DB`, process.env.LOGS_SERVER_SEXY)
@@ -295,9 +326,9 @@ async function checkAndUpdateDatabase(dataTableList) {
             await updateStatusTable(dbTable, table)
             await syncNewRounds(tableName, bigRoads, dbTable);
             
-            // Reload DB để lấy totalRound mới nhất sau khi syncNewRounds
             const updatedDbTable = await predictResultSchema.findOne({ tableName }).select('totalRound -_id');
             await removeObsoleteRounds(tableName, bigRoads, updatedDbTable?.totalRound || dbTable.totalRound);
+            await trimExcessRounds(tableName);
         }
     } catch (err) {
         await appendToLog(`Lỗi khi đồng bộ DB checkAndUpdateDatabase ${err} trong DB`, process.env.LOGS_SERVER_SEXY)
