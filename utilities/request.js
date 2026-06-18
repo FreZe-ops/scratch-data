@@ -3,27 +3,57 @@ require("dotenv").config();
 
 const { getCurrentTime } = require("./helper");
 
+const HALL_HEADERS = {
+  "accept-language": "vi-VN,vi;q=0.9",
+  accept: "application/json, text/plain, */*",
+  "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
+  "user-agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36",
+};
+
+const AXIOS_OPTS = {
+  timeout: 45000,
+  maxRedirects: 5,
+};
+
 async function requestData(sessionId) {
-  const url = process.env.URI_REQUEST_DATA + sessionId;
-
-  const headers = {
-    "accept-language": "vi-VN,vi;q=0.9",
-    accept: "application/json, text/plain, */*",
-    "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
-    "user-agent":
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36",
-  };
-
+  const base = process.env.URI_REQUEST_DATA;
+  if (!base) {
+    console.error("URI_REQUEST_DATA missing in .env");
+    return {};
+  }
+  const url = base + sessionId;
   const payload = new URLSearchParams();
   payload.append("gameGroupId", 2);
 
-  try {
-    const response = await axios.post(url, payload, { headers });
-    return response.data;
-  } catch (error) {
-    console.error("Error calling API:", error.message);
-    return {};
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const response = await axios.post(url, payload, {
+        ...AXIOS_OPTS,
+        headers: HALL_HEADERS,
+      });
+      if (response.data?.tableItems) return response.data;
+      if (attempt === 2) {
+        console.error(
+          "Hall API empty tableItems — check URI_REQUEST_DATA domain matches session (e.g. bpcdf.doerkm88.com)"
+        );
+      }
+    } catch (error) {
+      const host = (() => {
+        try {
+          return new URL(base).host;
+        } catch {
+          return base;
+        }
+      })();
+      console.error(
+        `Error calling API host=${host} attempt=${attempt}:`,
+        error.message
+      );
+      if (attempt < 2) await new Promise((r) => setTimeout(r, 1500));
+    }
   }
+  return {};
 }
 
 async function CollectingResponseSession(response, isCollecting) {
@@ -111,20 +141,14 @@ async function CollectingResponseSessionV2(response, isCollecting) {
 
 async function callQueryInitWebGameHall(sessionId) {
   const url = process.env.URI_REQUEST_DATA + sessionId;
-
-  const headers = {
-    "accept-language": "vi-VN,vi;q=0.9",
-    accept: "application/json, text/plain, */*",
-    "content-type": "application/x-www-form-urlencoded;charset=UTF-8",
-    "user-agent":
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36",
-  };
-
   const payload = new URLSearchParams();
   payload.append("gameGroupId", 2);
 
   try {
-    const response = await axios.post(url, payload, { headers });
+    const response = await axios.post(url, payload, {
+      ...AXIOS_OPTS,
+      headers: HALL_HEADERS,
+    });
     return response.data;
   } catch (error) {
     console.error("Error calling API:", error.message);

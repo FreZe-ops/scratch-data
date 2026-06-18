@@ -9,6 +9,13 @@ const PercentCurrentSchema = new Schema({
     Forecast: Number,
 }, { _id: false });
 
+const RoundStatsSchema = new Schema({
+    player: { type: Number, default: 0 },
+    tie: { type: Number, default: 0 },
+    banker: { type: Number, default: 0 },
+    source: { type: String, enum: ['api', 'computed'], default: 'computed' },
+}, { _id: false });
+
 const TotalRoundItemSchema = new Schema({
     id: { type: Number, required: false },
     stampTime: { type: Number, required: true },
@@ -35,10 +42,16 @@ const PredictResultSchema = new Schema({
     // countDownUnix: { type: Number, required: true },
     // percentPre: { type: Number, required: false },
     percentCurrent: { type: PercentCurrentSchema, required: false },
+    /** Tổng P/Hòa/B — sync từ winCounts API hoặc đếm bigRoads */
+    roundStats: { type: RoundStatsSchema, required: false },
+    /** Raw winCounts từ roadInfo API gốc */
+    winCounts: { type: Schema.Types.Mixed, required: false },
     totalRound: {
         type: [TotalRoundItemSchema],
         default: [],
     }
 });
+
+PredictResultSchema.index({ tableName: 1 }, { unique: true });
 
 module.exports = mongoose.model('predictResult', PredictResultSchema);

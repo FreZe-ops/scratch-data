@@ -117,15 +117,15 @@ function getRandomPercentages() {
 }
 
 function checkWhoWinRound(number) {
-    const B = new Set([1, 2, 3]);
+    const B = new Set([0, 1, 2]);
     const P = new Set([8, 9, 10]);
 
     if (B.has(number)) return "B";
     if (P.has(number)) return "P";
     return "T";
 }
-// hoà 12,4,s 13
-// cái 0 
+// hoà 12,4,13 — còn lại T
+// cái 0,1,2 — B
 
 // công thức tính tay ba: nhóm các 3 obj lại thành các group
 // trong đó 1 obj đoán đúng => thắng

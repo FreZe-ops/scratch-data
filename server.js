@@ -23,6 +23,8 @@ const { connect } = require("./config/mongo");
 const router = require("./routers/index");
 const { SESSION_LIST } = require("./config/predictResult.config");
 const PORT = process.env.SERVER_PORT || 3201;
+const POLL_INTERVAL_MS = Number(process.env.POLL_INTERVAL_MS) || 2000;
+const SERVER_VERBOSE_LOG = process.env.SERVER_VERBOSE_LOG === "true";
 
 app.use(express.urlencoded({ extended: true }));
 app.use(express.static("public"));
@@ -144,7 +146,7 @@ setInterval(async () => {
     .filter((key) => isValidSession(sessionList.session[key]))
     .map((key) => sessionList.session[key]);
 
-  console.log("check session", availableSessions);
+  if (SERVER_VERBOSE_LOG) console.log("check session", availableSessions);
 
   if (
     availableSessions.length === 0 &&
@@ -162,9 +164,9 @@ setInterval(async () => {
   while (availableSessions.length > 0) {
     const randomIndex = Math.floor(Math.random() * availableSessions.length);
     const selectedSession = availableSessions[randomIndex];
-    console.log(`SỬ DỤNG SESSION => ${selectedSession.sessionId}`);
+    if (SERVER_VERBOSE_LOG) console.log(`SỬ DỤNG SESSION => ${selectedSession.sessionId}`);
     const data = await requestData(selectedSession.sessionId);
-    console.log(data);
+    if (SERVER_VERBOSE_LOG) console.log(data);
     if (!data.tableItems) return;
     const dataTableList = filterData(data.tableItems);
 
@@ -181,7 +183,7 @@ setInterval(async () => {
     // console.log(`Dung lượng JSON: ${byteSize} bytes ~ ${(byteSize / 1024).toFixed(2)} KB`);
     return;
   }
-}, 1500);
+}, POLL_INTERVAL_MS);
 
 server.listen(PORT, async () => {
   await appendToLog(

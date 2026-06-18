@@ -56,7 +56,32 @@ class predictResultControllers {
 
     async getAll(req, res) {
         try {
-            const tableList = await predictResultSchema.find().select("tableName dealerImage percentCurrent -_id shuffle maintenance")
+            const tableList = await predictResultSchema.aggregate([
+                { $addFields: { lastStamp: { $max: "$totalRound.stampTime" } } },
+                { $sort: { tableName: 1, lastStamp: -1, _id: -1 } },
+                {
+                    $group: {
+                        _id: "$tableName",
+                        tableName: { $first: "$tableName" },
+                        dealerImage: { $first: "$dealerImage" },
+                        percentCurrent: { $first: "$percentCurrent" },
+                        roundStats: { $first: "$roundStats" },
+                        shuffle: { $first: "$shuffle" },
+                        maintenance: { $first: "$maintenance" },
+                    },
+                },
+                {
+                    $project: {
+                        _id: 0,
+                        tableName: 1,
+                        dealerImage: 1,
+                        percentCurrent: 1,
+                        roundStats: 1,
+                        shuffle: 1,
+                        maintenance: 1,
+                    },
+                },
+            ]);
             if (tableList.length < 1) return res.status(200).json([]);
             return res.status(200).json(tableList);
         } catch (error) {

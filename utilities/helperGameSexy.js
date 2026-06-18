@@ -13,6 +13,7 @@ const {
     currentGameStatus,
     appendToLog,
 } = require('./helper');
+const { resolveRoundStats } = require('./baccaratBigRoad');
 
 const SERVER_VERBOSE_LOG = process.env.SERVER_VERBOSE_LOG === 'true';
 const MAX_TOTAL_ROUNDS_PER_TABLE =
@@ -133,6 +134,11 @@ async function initTableNew(table) {
                 Round: null,
                 Forecast: null,
             },
+            winCounts: table.roadInfo?.winCounts ?? null,
+            roundStats: resolveRoundStats(
+                table.roadInfo?.bigRoads ?? [],
+                table.roadInfo?.winCounts
+            ),
             totalRound
         })
         await appendToLog(`Đã thêm table ${table.tableInfo.tableName} vào CSDL`, process.env.LOGS_SERVER_SEXY)
@@ -279,6 +285,16 @@ async function trimExcessRounds(tableName) {
 }
 
 // luôn cập nhật trạng thái bàn với nếu có thay đôi
+async function syncRoundStatsFromApi(tableName, table) {
+    const bigRoads = table.roadInfo?.bigRoads ?? [];
+    const winCounts = table.roadInfo?.winCounts ?? null;
+    const roundStats = resolveRoundStats(bigRoads, winCounts);
+    await predictResultSchema.updateOne(
+        { tableName },
+        { $set: { winCounts, roundStats } }
+    );
+}
+
 async function updateStatusTable(dbTable, table) {
     try {
         let statusTableNew = {
@@ -316,7 +332,7 @@ async function checkAndUpdateDatabase(dataTableList) {
         for (const { tableName, bigRoads, table } of formattedList) {
             const dbTable = await predictResultSchema
                 .findOne({ tableName })
-                .select('tableName totalRound percentCurrent maintenance shuffle roundStartTime statusGame -_id');
+                .select('tableName totalRound percentCurrent maintenance shuffle roundStartTime statusGame winCounts roundStats -_id');
 
             if (!dbTable) {
                 await appendToLog(`❗ Không tìm thấy tableName ${tableName} trong DB`, process.env.LOGS_SERVER_SEXY)
@@ -324,6 +340,7 @@ async function checkAndUpdateDatabase(dataTableList) {
             }
 
             await updateStatusTable(dbTable, table)
+            await syncRoundStatsFromApi(tableName, table);
             await syncNewRounds(tableName, bigRoads, dbTable);
             
             const updatedDbTable = await predictResultSchema.findOne({ tableName }).select('totalRound -_id');

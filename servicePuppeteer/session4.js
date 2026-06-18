@@ -579,9 +579,6 @@ async function resetMain() {
       gameHallFrame,
       gameCurrentFrame,
     ]);
-    if (gameCurrentFrame) await gameCurrentFrame.close().catch(() => {});
-    if (gameHallFrame) await gameHallFrame.close().catch(() => {});
-    if (seamlessFrame) await seamlessFrame.close().catch(() => {});
     if (page) await page.close().catch(() => {});
     if (context) await context.close().catch(() => {});
     await helper.delay(10000);
